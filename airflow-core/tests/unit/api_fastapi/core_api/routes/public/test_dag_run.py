@@ -2979,6 +2979,35 @@ class TestBulkClearDagRuns:
         )
         assert dag_run.state == DAG1_RUN1_STATE
 
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param({"dry_run": True}, id="explicit"),
+            pytest.param({}, id="default"),
+        ],
+    )
+    @pytest.mark.usefixtures("configure_git_connection_for_dag_bundle")
+    def test_bulk_clear_dry_run_is_not_audit_logged(self, test_client, session, body):
+        """A dry-run bulk clear changes nothing, so it writes no audit row (like the single-run clear)."""
+        response = test_client.post(
+            f"/dags/{DAG1_ID}/clearDagRuns",
+            json={**body, "dag_runs": [{"dag_run_id": DAG1_RUN1_ID}]},
+        )
+        assert response.status_code == 200
+        logs = session.scalar(
+            select(func.count()).select_from(Log).where(Log.dag_id == DAG1_ID, Log.event == "clear_dag_runs")
+        )
+        assert logs == 0
+
+    @pytest.mark.usefixtures("configure_git_connection_for_dag_bundle")
+    def test_bulk_clear_is_audit_logged(self, test_client, session):
+        response = test_client.post(
+            f"/dags/{DAG1_ID}/clearDagRuns",
+            json={"dry_run": False, "dag_runs": [{"dag_run_id": DAG1_RUN1_ID}]},
+        )
+        assert response.status_code == 200
+        _check_last_log(session, dag_id=DAG1_ID, event="clear_dag_runs", logical_date=None)
+
     @pytest.mark.usefixtures("configure_git_connection_for_dag_bundle")
     def test_bulk_clear_dry_run_only_failed_filters(self, test_client):
         """``only_failed=True`` shrinks the dry-run preview to failed TIs only."""
@@ -3555,6 +3584,35 @@ class TestClearPartitions:
         # Other runs untouched
         run_b = session.scalar(select(DagRun).where(DagRun.run_id == info["run_b_id"]))
         assert run_b.partition_key == "key-b"
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param({"dry_run": True}, id="explicit"),
+            pytest.param({}, id="default"),
+        ],
+    )
+    def test_dry_run_is_not_audit_logged(self, test_client, session, partitioned_dag_with_runs, body):
+        """A dry run changes nothing, so it writes no audit row (like the single-run clear)."""
+        info = partitioned_dag_with_runs
+        response = test_client.post(
+            f"/dags/{info['dag_id']}/clearPartitions", json={**body, "run_id": info["run_a_id"]}
+        )
+        assert response.status_code == 200
+        logs = session.scalar(
+            select(func.count())
+            .select_from(Log)
+            .where(Log.dag_id == info["dag_id"], Log.event == "clear_dag_run_partitions")
+        )
+        assert logs == 0
+
+    def test_clear_is_audit_logged(self, test_client, session, partitioned_dag_with_runs):
+        info = partitioned_dag_with_runs
+        response = test_client.post(
+            f"/dags/{info['dag_id']}/clearPartitions", json={"run_id": info["run_a_id"], "dry_run": False}
+        )
+        assert response.status_code == 200
+        _check_last_log(session, dag_id=info["dag_id"], event="clear_dag_run_partitions", logical_date=None)
 
     def test_partition_key_selector_clears_partition_fields(
         self, test_client, session, partitioned_dag_with_runs

@@ -233,7 +233,12 @@ def action_logging(event: str | None = None):
     ):
         """Log user actions."""
         event_name = event or request.scope["endpoint"].__name__
-        skip_dry_run_events = {"clear_dag_run", "post_clear_task_instances"}
+        skip_dry_run_events = {
+            "clear_dag_run",
+            "clear_dag_runs",
+            "clear_dag_run_partitions",
+            "post_clear_task_instances",
+        }
 
         if not user:
             user_name = "anonymous"
